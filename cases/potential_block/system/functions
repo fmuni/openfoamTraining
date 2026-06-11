@@ -1,0 +1,158 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  13
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      functions;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+error
+{
+    type coded;
+
+    // Load the library containing the 'coded' functionObject
+    libs            ("libutilityFunctionObjects.so");
+
+    codeInclude
+    #{
+        #include "volFields.H"
+        #include "fvcDiv.H"
+        #include "fvcGrad.H"
+    #};
+
+    codeEnd
+    #{
+        // Lookup U
+        Info<< "Looking up field U\n" << endl;
+        volVectorField& U = const_cast<volVectorField&>(mesh().lookupObject<volVectorField>("U"));
+    
+        Info<< "Looking up field phi\n" << endl;
+        const surfaceScalarField& phi = mesh().lookupObject<surfaceScalarField>("phi");
+        
+        
+        Info<< "Looking up field Phi\n" << endl;
+        const volScalarField& Phi = mesh().lookupObject<volScalarField>("Phi");
+
+        Info<< "Reading inlet velocity uInfX\n" << endl;
+
+        scalar ULeft = 0.0;
+        label leftI = mesh().boundaryMesh().findIndex("inlet");
+        const fvPatchVectorField& fvp = U.boundaryField()[leftI];
+        if (fvp.size())
+        {
+            ULeft = fvp[0].x();
+        }
+        reduce(ULeft, maxOp<scalar>());
+
+        dimensionedScalar uInfX
+        (
+            "uInfx",
+            dimensionSet(0, 1, -1, 0, 0),
+            ULeft
+        );
+
+        Info << "U at inlet = " << uInfX.value() << " m/s" << endl;
+
+        scalar magCylinder = 0.0;
+        label cylI = mesh().boundaryMesh().findIndex("cylinder");
+        const fvPatchVectorField& cylFvp = mesh().C().boundaryField()[cylI];
+        if (cylFvp.size())
+        {
+            magCylinder = mag(cylFvp[0]);
+        }
+        reduce(magCylinder, maxOp<scalar>());
+
+        dimensionedScalar radius
+        (
+            "radius",
+            dimensionSet(0, 1, 0, 0, 0),
+            magCylinder
+        );
+
+        Info << "Cylinder radius = " << radius.value() << " m" << endl;
+
+        volVectorField UA
+        (
+            IOobject
+            (
+                "UA",
+                mesh().time().name(),
+                U.mesh(),
+                IOobject::NO_READ,
+                IOobject::AUTO_WRITE
+            ),
+            U
+        );
+        
+
+        volScalarField PhiA
+        (
+            IOobject
+            (
+                "PhiA",
+                mesh().time().name(),
+                U.mesh(),
+                IOobject::NO_READ,
+                IOobject::AUTO_WRITE
+            ),
+            Phi
+        );
+
+        Info<< "\nEvaluating analytical solution" << endl;
+
+        const volVectorField& centres = UA.mesh().C();
+        volScalarField magCentres(mag(centres));
+        volScalarField theta(acos((centres & vector(1,0,0))/magCentres));
+
+        volVectorField cs2theta
+        (
+            cos(2*theta)*vector(1,0,0)
+          + sin(2*theta)*vector(0,1,0)
+        );
+
+        UA = uInfX*(dimensionedVector(vector(1,0,0))
+          - pow((radius/magCentres),2)*cs2theta);
+          
+        PhiA = -uInfX*(magCentres + sqr(radius)/magCentres)*cos(theta);
+        PhiA -= min(PhiA);
+
+        // Force writing of UA (since time has not changed)
+        UA.write();
+        PhiA.write();
+        
+        // Override U
+        volVectorField Ugrad("Ugrad",U);
+        Ugrad = -fvc::grad(Phi);
+        Ugrad.write();
+
+        volScalarField errorU("errorU", mag(U-UA)/mag(UA + dimensionedVector("U",dimVelocity, vector(1e-10,0,0))));
+        volScalarField errorPhi("errorPhi", mag(Phi-PhiA)/mag(PhiA + dimensionedScalar("a",PhiA.dimensions(),1e-15)));
+
+        Info<<"Error Phi max, mean: " << max(errorPhi).value() << ", " << (sum(errorPhi*mesh().V())/gSum(mesh().V())).value() << "\n";            
+        Info<<"Error U max, mean: " << max(errorU).value() << ", " << (sum(errorU*mesh().V())/gSum(mesh().V())).value() << "\n";
+        
+        volScalarField conterrsPhi = fvc::div(phi); 
+        volScalarField conterrsU = fvc::div(U); 
+        
+        
+        Info<<"Error conterr(phi) max, mean: " << max(conterrsPhi).value() << ", " << (sum(conterrsPhi *mesh().V())/gSum(mesh().V())).value() << "\n";
+        Info<<"Error conterr(U) max, mean: " << max(conterrsU).value() << ", " << (sum(conterrsU *mesh().V())/gSum(mesh().V())).value() << "\n";
+        
+
+        errorU.write();
+        errorPhi.write();
+        
+       // volVectorField Ugrad("Ugrad", -fvc::grad(Phi));
+       // Ugrad.write();
+    #};
+}
+
+// ************************************************************************* //

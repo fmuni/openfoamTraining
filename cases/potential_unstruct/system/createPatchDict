@@ -1,0 +1,56 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  13
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      createPatchDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+
+patches
+{
+    freestream
+    {
+        patchInfo
+        {
+            type wall;
+        }
+
+        constructFrom patches;
+
+        patches (freestream0);
+    }
+
+    cylinder
+    {
+        patchInfo
+        {
+            type wall;
+        }
+
+        constructFrom patches;
+
+        patches (cylinder0);
+    }
+
+    frontAndBack
+    {
+        patchInfo
+        {
+            type empty;
+        }
+
+        constructFrom patches;
+
+        patches (frontAndBack0);
+    }
+}
+
+// ************************************************************************* //
